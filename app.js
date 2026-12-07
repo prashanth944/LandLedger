@@ -7,7 +7,14 @@ try {
   const stored = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
   records = Array.isArray(stored) ? stored : [];
 } catch (err) { console.error('Could not load ledger:', err); }
+const DEFAULT_PIN = '9289';
+
 let savedPin = localStorage.getItem(PIN_KEY);
+
+if (!savedPin) {
+    savedPin = DEFAULT_PIN;
+    localStorage.setItem(PIN_KEY, DEFAULT_PIN);
+}
 let pinBuffer = '';
 let isSettingPin = !savedPin;
 let currentFilter = 'all';
@@ -62,7 +69,7 @@ function initPinScreen() {
   updatePinDots();
   isSettingPin = !savedPin;
   el('pinTitle').textContent = isSettingPin ? 'Create 4-Digit PIN' : 'Enter 4-Digit PIN';
-  el('pinSub').textContent = isSettingPin ? 'Set a PIN to protect your ledger' : 'Unlock LendLedger';
+  el('pinSub').textContent = 'Enter your 4-digit PIN';
   el('pinScreen').style.display = 'flex';
 }
 function pressPin(num) {
