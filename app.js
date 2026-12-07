@@ -1,438 +1,327 @@
+'use strict';
+// LendLedger: replace your existing app.js with this file. Compatible with supplied index.html.
 const DB_KEY = 'lendledger_pro_v1';
-
 const PIN_KEY = 'lendledger_pin_v1';
-
-let records = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
-
+let records = [];
+try {
+  const stored = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
+  records = Array.isArray(stored) ? stored : [];
+} catch (err) { console.error('Could not load ledger:', err); }
 let savedPin = localStorage.getItem(PIN_KEY);
-
 let pinBuffer = '';
-
 let isSettingPin = !savedPin;
-
 let currentFilter = 'all';
-
-// 4-Digit PIN Lock Logic
-
-function initPinScreen() {
-
-  pinBuffer = '';
-
-  updatePinDots();
-
-  if (!savedPin) {
-
-    isSettingPin = true;
-
-    document.getElementById('pinTitle').innerText = 'Create 4-Digit PIN';
-
-    document.getElementById('pinSub').innerText = 'Set a PIN to protect your ledger';
-
-  } else {
-
-    isSettingPin = false;
-
-    document.getElementById('pinTitle').innerText = 'Enter 4-Digit PIN';
-
-    document.getElementById('pinSub').innerText = 'Unlock LendLedger';
-
-  }
-
-  document.getElementById('pinScreen').style.display = 'flex';
-
+const el = id => document.getElementById(id);
+const inr = value => Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const stamp = () => new Date().toLocaleDateString('en-IN');
+const todayISO = () => localISO(new Date());
+function localISO(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
-
-function pressPin(num) {
-
-  if (pinBuffer.length >= 4) return;
-
-  pinBuffer += num;
-
-  updatePinDots();
-
-  if (pinBuffer.length === 4) {
-
-    setTimeout(() => {
-
-      if (isSettingPin) {
-
-        localStorage.setItem(PIN_KEY, pinBuffer);
-
-        savedPin = pinBuffer;
-
-        isSettingPin = false;
-
-        document.getElementById('pinScreen').style.display = 'none';
-
-        alert('PIN saved! Tap 🔒 anytime to lock your screen.');
-
-      } else if (pinBuffer === savedPin) {
-
-        document.getElementById('pinScreen').style.display = 'none';
-
-      } else {
-
-        alert('Incorrect PIN');
-
-        pinBuffer = '';
-
-        updatePinDots();
-
-      }
-
-    }, 120);
-
-  }
-
+function addMonths(dateString, months = 1) {
+  const [y, m, d] = dateString.split('-').map(Number);
+  const target = new Date(y, m - 1 + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(d, lastDay));
+  return localISO(target);
 }
-
-function clearPin() {
-
-  pinBuffer = pinBuffer.slice(0, -1);
-
-  updatePinDots();
-
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
 }
-
-function updatePinDots() {
-
-  document.querySelectorAll('.pin-dot').forEach((d, i) => {
-
-    d.classList.toggle('filled', i < pinBuffer.length);
-
-  });
-
+function getRecord(id) { return records.find(r => String(r.id) === String(id)); }
+function normalizeRecord(r) {
+  return {
+    ...r,
+    id: String(r.id),
+    name: String(r.name || ''),
+    phone: String(r.phone || ''),
+    principal: Number(r.principal) || 0,
+    dueDate: String(r.dueDate || todayISO()),
+    reminderType: String(r.reminderType || 'Monthly Interest'),
+    settled: Boolean(r.settled),
+    totalInterestCollected: Number(r.totalInterestCollected) || 0,
+    logs: Array.isArray(r.logs) ? r.logs : []
+  };
 }
-
-function lockApp() {
-
-  initPinScreen();
-
-}
-
-function resetPinPrompt() {
-
-  if (confirm('Reset your 4-digit PIN? (All borrower records remain safe)')) {
-
-    localStorage.removeItem(PIN_KEY);
-
-    savedPin = null;
-
-    initPinScreen();
-
-  }
-
-}
-
-// Save to Device Database
-
+records = records.filter(r => r && typeof r === 'object' && r.id != null).map(normalizeRecord);
 function saveDB() {
-
-  localStorage.setItem(DB_KEY, JSON.stringify(records));
-
-  render();
-
-}
-
-function setFilter(f, btn) {
-
-  currentFilter = f;
-
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-
-  btn.classList.add('active');
-
-  render();
-
-}
-
-function daysUntil(dateStr) {
-
-  const today = new Date();
-
-  today.setHours(0, 0, 0, 0);
-
-  const target = new Date(dateStr + 'T00:00:00');
-
-  return Math.round((target - today) / 86400000);
-
-}
-
-// In-App Notification Center
-
-function updateInAppNotifications() {
-
-  const alerts = records
-
-    .filter(r => !r.settled && daysUntil(r.dueDate) <= 5)
-
-    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-
-  const badge = document.getElementById('notifCount');
-
-  if (alerts.length > 0) {
-
-    badge.style.display = 'inline-block';
-
-    badge.innerText = alerts.length;
-
-  } else {
-
-    badge.style.display = 'none';
-
-  }
-
-  const notifList = document.getElementById('notifList');
-
-  if (!alerts.length) {
-
-    notifList.innerHTML = '<p style="color:var(--muted);font-size:13px;">No overdue or upcoming dues within the next 5 days.</p>';
-
-    return;
-
-  }
-
-  notifList.innerHTML = alerts.map(r => {
-
-    const diff = daysUntil(r.dueDate);
-
-    const monthlyInt = (Number(r.principal) * 0.02).toLocaleString('en-IN');
-
-    const label = diff < 0
-
-      ? `Overdue by ${Math.abs(diff)} day(s)`
-
-      : (diff === 0 ? 'Due TODAY' : `Due in ${diff} day(s)`);
-
-    return `
-<div class="notif-item ${diff < 0 ? 'over' : ''}">
-<strong>${r.name}</strong> — <span style="color:${diff < 0 ? '#fca5a5' : '#fcd34d'}">${label}</span><br/>
-<small style="color:var(--muted)">${r.reminderType}: ₹${monthlyInt} (Principal: ₹${Number(r.principal).toLocaleString('en-IN')}) • ${r.dueDate}</small>
-</div>`;
-
-  }).join('');
-
-}
-
-function openNotifs() {
-
-  updateInAppNotifications();
-
-  document.getElementById('notifModal').style.display = 'block';
-
-}
-
-// Main UI Render
-
-function render() {
-
-  updateInAppNotifications();
-
-  const list = document.getElementById('list');
-
-  const query = document.getElementById('searchInput').value.trim().toLowerCase();
-
-  list.innerHTML = '';
-
-  let activeP = 0, activeI = 0;
-
-  records.forEach(r => {
-
-    if (!r.settled) {
-
-      activeP += Number(r.principal);
-
-      activeI += Number(r.principal) * 0.02;
-
-    }
-
-  });
-
-  document.getElementById('totPrincipal').innerText = '₹' + activeP.toLocaleString('en-IN');
-
-  document.getElementById('totInterest').innerText = '₹' + activeI.toLocaleString('en-IN');
-
-  const filtered = records.filter(r => {
-
-    if (query && !r.name.toLowerCase().includes(query) && !(r.phone || '').includes(query)) return false;
-
-    const diff = daysUntil(r.dueDate);
-
-    if (currentFilter === 'settled') return r.settled;
-
-    if (r.settled) return false;
-
-    if (currentFilter === 'due') return diff <= 5;
-
-    if (currentFilter === 'promised') return r.reminderType !== 'Monthly Interest';
-
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(records));
+    render();
     return true;
-
-  }).sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
-
-  if (!filtered.length) {
-
-    list.innerHTML = '<p style="color:#94a3b8;text-align:center;margin-top:40px;">No records found. Tap + to add a borrower.</p>';
-
-    return;
-
+  } catch (err) {
+    console.error('Storage error:', err);
+    alert('Could not save. Your browser storage may be full or unavailable. Export a backup.');
+    return false;
   }
-
-  filtered.forEach(r => {
-
-    const diff = daysUntil(r.dueDate);
-
-    const monthlyInt = (Number(r.principal) * 0.02).toLocaleString('en-IN');
-
-    let statusClass = '';
-
-    let badge = `<span class="badge b-ok">In ${diff}d (${r.dueDate})</span>`;
-
-    if (r.settled) {
-
-      statusClass = 'settled';
-
-      badge = `<span class="badge b-ok">Settled</span>`;
-
-    } else if (diff < 0) {
-
-      statusClass = 'overdue';
-
-      badge = `<span class="badge b-over">Overdue ${Math.abs(diff)}d (${r.dueDate})</span>`;
-
-    } else if (diff <= 5) {
-
-      statusClass = 'soon';
-
-      badge = `<span class="badge b-soon">${diff === 0 ? 'DUE TODAY' : 'Due in ' + diff + 'd'} (${r.dueDate})</span>`;
-
+}
+function initPinScreen() {
+  pinBuffer = '';
+  updatePinDots();
+  isSettingPin = !savedPin;
+  el('pinTitle').textContent = isSettingPin ? 'Create 4-Digit PIN' : 'Enter 4-Digit PIN';
+  el('pinSub').textContent = isSettingPin ? 'Set a PIN to protect your ledger' : 'Unlock LendLedger';
+  el('pinScreen').style.display = 'flex';
+}
+function pressPin(num) {
+  if (!/^\d$/.test(String(num)) || pinBuffer.length >= 4) return;
+  pinBuffer += String(num);
+  updatePinDots();
+  if (pinBuffer.length !== 4) return;
+  const entered = pinBuffer;
+  setTimeout(() => {
+    if (isSettingPin) {
+      try { localStorage.setItem(PIN_KEY, entered); }
+      catch { alert('Unable to save PIN in this browser.'); pinBuffer = ''; updatePinDots(); return; }
+      savedPin = entered;
+      isSettingPin = false;
+      el('pinScreen').style.display = 'none';
+      alert('PIN saved. Tap 🔒 to lock your screen.');
+    } else if (entered === savedPin) {
+      el('pinScreen').style.display = 'none';
+    } else {
+      alert('Incorrect PIN');
     }
-
-    const logsHtml = (r.logs || []).slice().reverse().map(l => `<div>• ${l}</div>`).join('');
-
-    const waMsg = encodeURIComponent(`Hi ${r.name}, reminder regarding your ${r.reminderType} of ₹${monthlyInt} (Principal: ₹${Number(r.principal).toLocaleString('en-IN')}) due on ${r.dueDate}.`);
-
-    list.innerHTML += `
-<div class="card ${statusClass}">
-<div class="row">
-<strong>${r.name}</strong>
-
-          ${badge}
-</div>
-<div style="margin:6px 0;font-size:14px;">
-
-          Principal: <b>₹${Number(r.principal).toLocaleString('en-IN')}</b> | 2% Int: <b>₹${monthlyInt}/mo</b>
-</div>
-<div style="font-size:12px;color:#94a3b8;">
-
-          Type: ${r.reminderType} • Interest Collected: <b style="color:#6ee7b7">₹${(r.totalInterestCollected || 0).toLocaleString('en-IN')}</b>
-</div>
-
-        ${logsHtml ? `<div class="history">${logsHtml}</div>` : ''}
-<div class="actions">
-
-          ${!r.settled ? `<button class="btn btn-ok" onclick="collectMonthlyInterest('${r.id}')">💰 Mark Int. Paid</button>` : ''}
-
-          ${!r.settled ? `<button class="btn btn-warn" onclick="openPartialModal('${r.id}')">💸 Partial Pay</button>` : ''}
-<button class="btn btn-primary" onclick="openForm('${r.id}')">✏️ Update / Promise</button>
-
-          ${r.phone ? `<a href="tel:${r.phone}"><button class="btn">📞</button></a>` : ''}
-
-          ${r.phone ? `<a href="https://wa.me{r.phone}?text=${waMsg}" target="_blank"><button class="btn">💬</button></a>` : ''}
-<button class="btn" onclick="toggleSettled('${r.id}')">${r.settled ? '↩️ Reopen' : '✅ Settle'}</button>
-<button class="btn btn-danger" onclick="deleteRec('${r.id}')">🗑️</button>
-</div>
-</div>`;
-
-  });
-
+    pinBuffer = '';
+    updatePinDots();
+  }, 120);
 }
-
-// Record Monthly Interest Paid & Advance Due Date by 1 Month
-
+function clearPin() { pinBuffer = pinBuffer.slice(0, -1); updatePinDots(); }
+function updatePinDots() {
+  document.querySelectorAll('.pin-dot').forEach((dot, i) => dot.classList.toggle('filled', i < pinBuffer.length));
+}
+function lockApp() { initPinScreen(); }
+function resetPinPrompt() {
+  // Resetting without authentication bypasses the lock. Require the existing PIN.
+  if (savedPin && prompt('Enter your current PIN to reset it:') !== savedPin) {
+    alert('Incorrect PIN. PIN was not reset.'); return;
+  }
+  if (!confirm('Reset your PIN? Borrower records will remain on this device.')) return;
+  localStorage.removeItem(PIN_KEY);
+  savedPin = null;
+  initPinScreen();
+}
+function setFilter(filter, button) {
+  currentFilter = filter;
+  document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
+  if (button) button.classList.add('active');
+  render();
+}
+function daysUntil(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr))) return Infinity;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const now = new Date();
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+function monthlyInterest(r) { return Number(r.principal) * 0.02; }
+function updateInAppNotifications() {
+  const alerts = records.filter(r => !r.settled && daysUntil(r.dueDate) <= 5)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const badge = el('notifCount');
+  badge.style.display = alerts.length ? 'inline-block' : 'none';
+  badge.textContent = String(alerts.length);
+  el('notifList').innerHTML = alerts.length ? alerts.map(r => {
+    const diff = daysUntil(r.dueDate);
+    const label = diff < 0 ? `Overdue by ${Math.abs(diff)} day(s)` : (diff === 0 ? 'Due TODAY' : `Due in ${diff} day(s)`);
+    return `<div class="notif-item ${diff < 0 ? 'over' : ''}">
+      <strong>${escapeHTML(r.name)}</strong> — <span style="color:${diff < 0 ? '#fca5a5' : '#fcd34d'}">${label}</span><br>
+      <small style="color:var(--muted)">${escapeHTML(r.reminderType)}: Estimated monthly interest ₹${inr(monthlyInterest(r))} (Principal ₹${inr(r.principal)}) · ${escapeHTML(r.dueDate)}</small>
+    </div>`;
+  }).join('') : '<p style="color:var(--muted);font-size:13px">No overdue or upcoming dues within the next 5 days.</p>';
+}
+function openNotifs() { updateInAppNotifications(); el('notifModal').style.display = 'block'; }
+function render() {
+  updateInAppNotifications();
+  const list = el('list');
+  const query = el('searchInput').value.trim().toLowerCase();
+  const active = records.filter(r => !r.settled);
+  el('totPrincipal').textContent = '₹' + inr(active.reduce((sum, r) => sum + r.principal, 0));
+  el('totInterest').textContent = '₹' + inr(active.reduce((sum, r) => sum + monthlyInterest(r), 0));
+  const filtered = records.filter(r => {
+    if (query && !r.name.toLowerCase().includes(query) && !r.phone.includes(query)) return false;
+    const diff = daysUntil(r.dueDate);
+    if (currentFilter === 'settled') return r.settled;
+    if (r.settled) return false;
+    if (currentFilter === 'due') return diff <= 5;
+    if (currentFilter === 'promised') return r.reminderType !== 'Monthly Interest';
+    return true;
+  }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  if (!filtered.length) {
+    list.innerHTML = '<p style="color:#94a3b8;text-align:center;margin-top:40px">No records found. Tap + to add a borrower.</p>';
+    return;
+  }
+  list.innerHTML = filtered.map(r => {
+    const diff = daysUntil(r.dueDate);
+    let statusClass = '';
+    let badge = `<span class="badge b-ok">In ${diff}d (${escapeHTML(r.dueDate)})</span>`;
+    if (r.settled) {
+      statusClass = 'settled'; badge = '<span class="badge b-ok">Settled</span>';
+    } else if (diff < 0) {
+      statusClass = 'overdue'; badge = `<span class="badge b-over">Overdue ${Math.abs(diff)}d (${escapeHTML(r.dueDate)})</span>`;
+    } else if (diff <= 5) {
+      statusClass = 'soon'; badge = `<span class="badge b-soon">${diff === 0 ? 'DUE TODAY' : `Due in ${diff}d`} (${escapeHTML(r.dueDate)})</span>`;
+    }
+    const logsHtml = r.logs.slice().reverse().map(log => `<div>• ${escapeHTML(log)}</div>`).join('');
+    const safeId = escapeHTML(r.id);
+    const phone = r.phone.replace(/\D/g, '');
+    const waMessage = encodeURIComponent(`Hi ${r.name}, reminder regarding your ${r.reminderType} of estimated ₹${inr(monthlyInterest(r))} monthly interest (Principal: ₹${inr(r.principal)}) due on ${r.dueDate}.`);
+    return `<div class="card ${statusClass}">
+      <div class="row"><strong>${escapeHTML(r.name)}</strong>${badge}</div>
+      <div style="margin:6px 0;font-size:14px">Principal: <b>₹${inr(r.principal)}</b> | 2% Int: <b>₹${inr(monthlyInterest(r))}/mo</b></div>
+      <div style="font-size:12px;color:#94a3b8">Type: ${escapeHTML(r.reminderType)} · Interest Collected: <b style="color:#6ee7b7">₹${inr(r.totalInterestCollected)}</b></div>
+      ${logsHtml ? `<div class="history">${logsHtml}</div>` : ''}
+      <div class="actions">
+        ${!r.settled ? `<button class="btn btn-ok" data-action="interest" data-id="${safeId}">💰 Mark Int. Paid</button>` : ''}
+        ${!r.settled ? `<button class="btn btn-warn" data-action="partial" data-id="${safeId}">💸 Partial Pay</button>` : ''}
+        <button class="btn btn-primary" data-action="edit" data-id="${safeId}">✏️ Update / Promise</button>
+        ${phone ? `<a href="tel:${phone}"><button class="btn" type="button">📞</button></a>` : ''}
+        ${phone ? `<a href="https://wa.me/${phone}?text=${waMessage}" target="_blank" rel="noopener noreferrer"><button class="btn" type="button">💬</button></a>` : ''}
+        <button class="btn" data-action="settle" data-id="${safeId}">${r.settled ? '↩️ Reopen' : '✅ Settle'}</button>
+        <button class="btn btn-danger" data-action="delete" data-id="${safeId}">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+// Delegated actions avoid embedding user-controlled values in JavaScript strings.
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const id = button.dataset.id;
+  switch (button.dataset.action) {
+    case 'interest': collectMonthlyInterest(id); break;
+    case 'partial': openPartialModal(id); break;
+    case 'edit': openForm(id); break;
+    case 'settle': toggleSettled(id); break;
+    case 'delete': deleteRec(id); break;
+  }
+});
 function collectMonthlyInterest(id) {
-
-  const r = records.find(x => x.id === id);
-
-  const intAmt = Number(r.principal) * 0.02;
-
-  if (!confirm(`Record ₹${intAmt.toLocaleString('en-IN')} monthly interest paid by ${r.name} and advance due date by 1 month?`)) return;
-
-  const d = new Date(r.dueDate + 'T00:00:00');
-
-  d.setMonth(d.getMonth() + 1);
-
-  const nextDue = d.toISOString().split('T')[0];
-
-  r.totalInterestCollected = (r.totalInterestCollected || 0) + intAmt;
-
+  const r = getRecord(id);
+  if (!r || r.settled) return;
+  const amount = monthlyInterest(r);
+  if (!confirm(`Record ₹${inr(amount)} monthly interest paid by ${r.name} and advance the due date by one month?`)) return;
+  const nextDue = addMonths(r.dueDate);
+  r.totalInterestCollected += amount;
   r.dueDate = nextDue;
-
   r.reminderType = 'Monthly Interest';
-
-  r.logs.push(`${new Date().toLocaleDateString('en-IN')}: Interest ₹${intAmt.toLocaleString('en-IN')} PAID. Next due: ${nextDue}`);
-
+  r.logs.push(`${stamp()}: Interest ₹${inr(amount)} PAID. Next due: ${nextDue}`);
   saveDB();
-
 }
-
-// Partial Principal Repayment
-
 function openPartialModal(id) {
-
-  const r = records.find(x => x.id === id);
-
-  document.getElementById('partialId').value = r.id;
-
-  document.getElementById('partialInfo').innerText = `Current Principal for ${r.name}: ₹${Number(r.principal).toLocaleString('en-IN')} (Current 2% Int: ₹${(r.principal * 0.02).toLocaleString('en-IN')}/mo)`;
-
-  document.getElementById('partialAmt').value = '';
-
-  document.getElementById('partialNextDate').value = r.dueDate;
-
-  document.getElementById('partialModal').style.display = 'block';
-
+  const r = getRecord(id);
+  if (!r || r.settled) return;
+  el('partialId').value = r.id;
+  el('partialInfo').textContent = `Current Principal for ${r.name}: ₹${inr(r.principal)} (2% Int: ₹${inr(monthlyInterest(r))}/mo)`;
+  el('partialAmt').value = '';
+  el('partialNextDate').value = r.dueDate;
+  el('partialModal').style.display = 'block';
 }
-
 function applyPartialPayment() {
-
-  const id = document.getElementById('partialId').value;
-
-  const paid = Number(document.getElementById('partialAmt').value);
-
-  const nextDate = document.getElementById('partialNextDate').value;
-
-  const r = records.find(x => x.id === id);
-
-  if (!paid || paid <= 0 || paid > r.principal) {
-
-    return alert('Enter a valid amount up to the current principal.');
-
-  }
-
-  const newPrincipal = Number(r.principal) - paid;
-
-  const newInt = newPrincipal * 0.02;
-
-  const stamp = new Date().toLocaleDateString('en-IN');
-
-  r.principal = newPrincipal;
-
+  const r = getRecord(el('partialId').value);
+  const paid = Number(el('partialAmt').value);
+  const nextDate = el('partialNextDate').value;
+  if (!r || !Number.isFinite(paid) || paid <= 0 || paid > r.principal) return alert('Enter a valid amount up to the current principal.');
+  r.principal = Math.round((r.principal - paid) * 100) / 100;
   if (nextDate) r.dueDate = nextDate;
-
-  if (newPrincipal === 0) {
-
+  if (r.principal === 0) {
     r.settled = true;
-
-    r.logs.push(`${stamp}: Paid remaining ₹${paid.toLocaleString('en-IN')} principal. Loan SETTLED.`);
-
+    r.logs.push(`${stamp()}: Remaining principal ₹${inr(paid)} repaid. Loan SETTLED.`);
   } else {
-
-    r.logs.push(`${stamp}: Partial principal paid ₹${paid.toLocaleString('en-IN')}. New Principal: ₹${newPrincipal.toLocaleString('en-IN')} (New 2% Int: ₹${newInt.toLocaleString('en-IN')}/mo)`);
-
+    r.logs.push(`${stamp()}: Partial principal paid ₹${inr(paid)}. New principal ₹${inr(r.principal)} (2% Int: ₹${inr(monthlyInterest(r))}/mo)`);
   }
-
-  document.getElementById('partialModal').style.display = 'none';
-
+  el('partialModal').style.display = 'none';
   saveDB();
- 
+}
+function openForm(id = '') {
+  const r = id ? getRecord(id) : null;
+  if (id && !r) return alert('Borrower not found.');
+  el('modalTitle').textContent = r ? 'Update / Reschedule Promise' : 'Add Borrower';
+  el('editId').value = r?.id || '';
+  el('name').value = r?.name || '';
+  el('phone').value = r?.phone || '';
+  el('principal').value = r ? r.principal : '';
+  el('dueDate').value = r?.dueDate || addMonths(todayISO());
+  el('reminderType').value = r?.reminderType || 'Monthly Interest';
+  el('notes').value = '';
+  el('formModal').style.display = 'block';
+}
+function closeForm() { el('formModal').style.display = 'none'; }
+function saveBorrower() {
+  const id = el('editId').value;
+  const name = el('name').value.trim();
+  const phone = el('phone').value.trim();
+  const rawPrincipal = el('principal').value.trim();
+  const principal = Number(rawPrincipal);
+  const dueDate = el('dueDate').value;
+  const reminderType = el('reminderType').value;
+  const note = el('notes').value.trim();
+  if (!name || !rawPrincipal || !Number.isFinite(principal) || principal <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    return alert('Enter a valid name, positive principal amount, and due date.');
+  }
+  if (id) {
+    const r = getRecord(id);
+    if (!r) return alert('Borrower not found.');
+    r.logs.push(`${stamp()}: ${reminderType} set for ${dueDate} (Principal ₹${inr(principal)})${note ? ' - ' + note : ''}`);
+    Object.assign(r, { name, phone, principal, dueDate, reminderType });
+  } else {
+    records.push({
+      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+      name, phone, principal, dueDate, reminderType, settled: false,
+      totalInterestCollected: 0,
+      logs: [`${stamp()}: Lent ₹${inr(principal)} at 24%/yr, due ${dueDate}${note ? ' - ' + note : ''}`]
+    });
+  }
+  closeForm();
+  saveDB();
+}
+function toggleSettled(id) {
+  const r = getRecord(id);
+  if (!r) return;
+  if (!confirm(r.settled ? `Reopen ${r.name}'s loan?` : `Mark ${r.name}'s loan as settled? This does not record a principal repayment.`)) return;
+  r.settled = !r.settled;
+  r.logs.push(`${stamp()}: Marked ${r.settled ? 'Settled' : 'Active'}`);
+  saveDB();
+}
+function deleteRec(id) {
+  if (!getRecord(id) || !confirm('Permanently delete this borrower record and its history?')) return;
+  records = records.filter(r => r.id !== String(id));
+  saveDB();
+}
+function exportBackup() {
+  const blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `LendLedger_Backup_${todayISO()}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function importBackup(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      if (!Array.isArray(parsed) || !parsed.every(r => r && typeof r === 'object' && r.id != null && typeof r.name === 'string' && Number.isFinite(Number(r.principal)) && Number(r.principal) >= 0)) {
+        throw new Error('Backup is not a valid borrower list');
+      }
+      if (!confirm('Replace ALL existing borrower records with this backup?')) return;
+      const previous = records;
+      records = parsed.map(normalizeRecord);
+      if (!saveDB()) { records = previous; return; }
+      alert('Backup restored successfully!');
+    } catch (error) {
+      alert(`Invalid backup file: ${error.message}`);
+    } finally { event.target.value = ''; }
+  };
+  reader.onerror = () => alert('Could not read backup file.');
+  reader.readAsText(file);
+}
+// Script is loaded at the end of <body> in index.html.
+initPinScreen();
+render();
