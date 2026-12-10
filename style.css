@@ -252,7 +252,7 @@ select:focus {
 .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 4px;
     margin-top: 16px
 }
 
