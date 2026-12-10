@@ -762,3 +762,36 @@ label {
     max-width: 460px;
     overflow-x: hidden;
 }
+
+/* Keep all borrower action buttons in one row */
+@media (max-width: 600px) {
+
+    .card .actions {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 4px;
+        width: 100%;
+        overflow-x: auto;
+        padding-bottom: 5px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .card .actions::-webkit-scrollbar {
+        display: none;
+    }
+
+    .card .actions .btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        font-size: 11px;
+        padding: 9px 10px;
+        border-radius: 9px;
+    }
+
+    .card .actions a {
+        flex: 0 0 auto;
+        display: inline-flex;
+    }
+}
