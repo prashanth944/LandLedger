@@ -795,3 +795,15 @@ label {
         display: inline-flex;
     }
 }
+
+@media (max-width: 600px) {
+    .card .actions {
+        padding-left: 0;
+        margin-left: 0;
+    }
+
+    .card .actions .btn {
+        padding: 8px 6px;
+        font-size: 10px;
+    }
+}
