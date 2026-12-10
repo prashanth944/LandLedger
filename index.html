@@ -1,68 +1,62 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8">
+
+<head>
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="LendLedger">
     <meta name="theme-color" content="#6556eb">
-    <title>LendLedger - Yearly Interest Tracker</title>
+    <title>LendLedger</title>
     <link rel="stylesheet" href="./style.css">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" href="./icon-192.png">
-  </head>
-  <body>
+</head>
+
+<body>
     <div id="pinScreen">
-      <div style="font-size:36px">🔐</div>
-      <h2 id="pinTitle">Enter 4-Digit PIN</h2><small id="pinSub" style="color:var(--muted)">Protected Financial Ledger</small>
-      <div class="pin-dots" id="pinDots">
-        <div class="pin-dot"></div>
-        <div class="pin-dot"></div>
-        <div class="pin-dot"></div>
-        <div class="pin-dot"></div>
-      </div>
-      <div class="keypad"><button class="key" onclick="pressPin('1')">1</button><button class="key" onclick="pressPin('2')">2</button><button class="key" onclick="pressPin('3')">3</button><button class="key" onclick="pressPin('4')">4</button><button class="key" onclick="pressPin('5')">5</button><button class="key" onclick="pressPin('6')">6</button><button class="key" onclick="pressPin('7')">7</button><button class="key" onclick="pressPin('8')">8</button><button class="key" onclick="pressPin('9')">9</button><button class="key" style="font-size:13px" onclick="resetPinPrompt()">Reset</button><button class="key" onclick="pressPin('0')">0</button><button class="key" onclick="clearPin()">⌫</button></div>
+        <div style="font-size:36px">🔐</div>
+        <h2 id="pinTitle">Enter 4-Digit PIN</h2><small id="pinSub" style="color:var(--muted)">Protected Financial Ledger</small>
+        <div class="pin-dots">
+            <div class="pin-dot"></div>
+            <div class="pin-dot"></div>
+            <div class="pin-dot"></div>
+            <div class="pin-dot"></div>
+        </div>
+        <div class="keypad"><button class="key" onclick="pressPin('1')">1</button><button class="key" onclick="pressPin('2')">2</button><button class="key" onclick="pressPin('3')">3</button><button class="key" onclick="pressPin('4')">4</button><button class="key" onclick="pressPin('5')">5</button><button class="key" onclick="pressPin('6')">6</button><button class="key" onclick="pressPin('7')">7</button><button class="key" onclick="pressPin('8')">8</button><button class="key" onclick="pressPin('9')">9</button><button class="key" style="font-size:13px" onclick="resetPinPrompt()">Reset</button><button class="key" onclick="pressPin('0')">0</button><button class="key" onclick="clearPin()">⌫</button></div>
     </div>
     <h1><span>📒 LendLedger</span>
-      <div class="top-btns"><button class="notif-btn" onclick="openNotifs()" title="In-App Reminders">🔔<span class="notif-dot" id="notifCount" style="display:none">0</span></button><button class="btn" onclick="exportBackup()" title="Download Backup">⬇️</button><button class="btn" onclick="document.getElementById('importFile').click()" title="Restore Backup">⬆️</button><button class="btn" onclick="lockApp()" title="Lock App">🔒</button><input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(event)"></div>
+        <div class="top-btns"><button class="notif-btn" onclick="openNotifs()">🔔<span class="notif-dot" id="notifCount" style="display:none">0</span></button><button class="btn" onclick="exportBackup()" title="Export backup">⬇️</button><button class="btn" onclick="document.getElementById('importFile').click()" title="Restore backup">⬆️</button><button class="btn" onclick="lockApp()" title="Lock">🔒</button><input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importBackup(event)"></div>
     </h1>
     <div class="stats">
-      <div class="stat-box"><small>Active Principal Lent</small><strong id="totPrincipal">₹0</strong></div>
-      <div class="stat-box"><small>Total Yearly Interest</small><strong id="totInterest">₹0</strong></div>
-    </div><input type="search" id="searchInput" class="search-bar" placeholder="🔍 Search borrower name or phone..." oninput="render()">
+        <div class="stat-box"><small>Active Principal Lent</small><strong id="totPrincipal">₹0</strong></div>
+        <div class="stat-box"><small>Total Yearly Interest</small><strong id="totInterest">₹0</strong></div>
+    </div><input id="searchInput" type="search" class="search-bar" placeholder="🔍 Search borrower name or phone..." oninput="render()">
     <div class="tabs"><button class="tab active" onclick="setFilter('all',this)">All Active</button><button class="tab" onclick="setFilter('due',this)">Due / Overdue</button><button class="tab" onclick="setFilter('settled',this)">Settled</button></div>
     <div id="list"></div><button class="fab" onclick="openForm()" aria-label="Add borrower">+</button>
     <div class="modal" id="notifModal">
-      <div class="modal-content">
-        <div class="row" style="margin-bottom:12px">
-          <h3>🔔 Upcoming & Overdue Dates</h3><button class="btn" onclick="document.getElementById('notifModal').style.display='none'">✕</button>
+        <div class="modal-content">
+            <div class="row">
+                <h3>🔔 Upcoming & Overdue Dates</h3><button class="btn" onclick="document.getElementById('notifModal').style.display='none'">✕</button>
+            </div>
+            <div id="notifList"></div>
         </div>
-        <div id="notifList"></div>
-      </div>
     </div>
     <div class="modal" id="formModal">
-      <div class="modal-content">
-        <h3 id="modalTitle">Add Borrower</h3><input type="hidden" id="editId"><label for="name">Borrower Name *</label><input id="name" placeholder="e.g. Prashanth"><label for="phone">Phone Number (include 91 for WhatsApp)</label><input id="phone" type="tel" placeholder="919876543210"><label for="principal">Outstanding Principal (₹) *</label><input id="principal" type="number" min="0.01" step="0.01" placeholder="50000"><label for="interestRate">Yearly Interest Rate *</label><select id="interestRate">
-          <option value="24">₹2 per ₹100/month equivalent (24% yearly)</option>
-          <option value="18">₹1.50 per ₹100/month equivalent (18% yearly)</option>
-        </select><label for="dueDate">Next Yearly Due / Follow-up Date *</label><input id="dueDate" type="date"><label for="notes">Notes / Payment Promise</label><textarea id="notes" rows="2" placeholder="Promised to pay next week"></textarea>
-        <div class="row" style="gap:10px"><button class="btn" style="flex:1" onclick="closeForm()">Cancel</button><button class="btn btn-primary" style="flex:1" onclick="saveBorrower()">Save Record</button></div>
-      </div>
-    </div>
-    <div class="modal" id="partialModal">
-      <div class="modal-content">
-        <h3>💸 Partial Principal Repayment</h3>
-        <p id="partialInfo" style="font-size:13px;color:var(--muted)"></p><input type="hidden" id="partialId"><label for="partialAmt">Principal Amount Returned (₹) *</label><input id="partialAmt" type="number" min="0.01" step="0.01" placeholder="10000"><label for="partialNextDate">Next Due Date (Optional)</label><input id="partialNextDate" type="date">
-        <div class="row" style="gap:10px"><button class="btn" style="flex:1" onclick="document.getElementById('partialModal').style.display='none'">Cancel</button><button class="btn btn-primary" style="flex:1" onclick="applyPartialPayment()">Update Balance</button></div>
-      </div>
+        <div class="modal-content">
+            <h3 id="modalTitle">Add Borrower</h3><input type="hidden" id="editId"><label for="name">Borrower Name *</label><input id="name" placeholder="e.g. Prashanth"><label for="phone">Phone (include 91 for WhatsApp)</label><input id="phone" type="tel" placeholder="919876543210"><label for="principal">Outstanding Principal (₹) *</label><input id="principal" type="number" min="0.01" step="0.01"><label for="interestRate">Yearly Interest Rate *</label><select id="interestRate">
+                <option value="24">₹2 per ₹100/month equivalent (24% yearly)</option>
+                <option value="18">₹1.50 per ₹100/month equivalent (18% yearly)</option>
+            </select><label for="startDate">Loan Start Date *</label><input id="startDate" type="date"><label for="dueDate">Next Yearly Interest Due Date *</label><input id="dueDate" type="date"><label for="notes">Notes / Payment Promise</label><textarea id="notes" rows="2" placeholder="Promised to pay next week"></textarea>
+            <div class="row" style="gap:10px"><button class="btn" style="flex:1" onclick="closeForm()">Cancel</button><button class="btn btn-primary" style="flex:1" onclick="saveBorrower()">Save Record</button></div>
+        </div>
     </div>
     <script src="./app.js"></script>
     <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js', {
-          scope: './'
-        }).catch(err => console.warn('Offline service worker unavailable:', err)))
-      }
+        if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js', {
+            scope: './'
+        }).catch(console.warn));
     </script>
-  </body>
+</body>
+
 </html>
