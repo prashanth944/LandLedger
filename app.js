@@ -1,5 +1,4 @@
 'use strict';
-// LendLedger yearly interest: 24% or 18%. Keeps existing localStorage record keys.
 const DB_KEY = 'lendledger_pro_v1',
     PIN_KEY = 'lendledger_pin_v1';
 const $ = id => document.getElementById(id);
@@ -13,26 +12,30 @@ const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({
 const money = x => Number(x || 0).toLocaleString('en-IN', {
     maximumFractionDigits: 2
 });
-const localDate = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-const today = () => localDate(new Date());
-const stamp = () => new Date().toLocaleDateString('en-IN');
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const today = () => iso(new Date()),
+    stamp = () => new Date().toLocaleDateString('en-IN');
+const displayDate = s => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : s
+};
 
-function addYears(s, n = 1) {
-    const [y, m, d] = s.split('-').map(Number), last = new Date(y + n, m, 0).getDate();
-    return localDate(new Date(y + n, m - 1, Math.min(d, last)))
+function addYear(s) {
+    const [y, m, d] = s.split('-').map(Number);
+    return iso(new Date(y + 1, m - 1, Math.min(d, new Date(y + 1, m, 0).getDate())))
 }
 
 function daysUntil(s) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return Infinity;
-    const [y, m, d] = s.split('-').map(Number), now = new Date();
-    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000)
+    const [y, m, d] = s.split('-').map(Number), n = new Date();
+    return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 86400000)
 }
 let records = [];
 try {
-    const parsed = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
-    if (Array.isArray(parsed)) records = parsed
+    const d = JSON.parse(localStorage.getItem(DB_KEY) || '[]');
+    if (Array.isArray(d)) records = d
 } catch (e) {
-    console.error('Invalid local data', e)
+    console.error(e)
 }
 
 function normalize(r) {
@@ -43,8 +46,9 @@ function normalize(r) {
         phone: String(r.phone || ''),
         principal: Number(r.principal) || 0,
         interestRate: Number(r.interestRate) === 18 ? 18 : 24,
+        startDate: String(r.startDate || ''),
         dueDate: String(r.dueDate || today()),
-        settled: Boolean(r.settled),
+        settled: !!r.settled,
         totalInterestCollected: Number(r.totalInterestCollected) || 0,
         logs: Array.isArray(r.logs) ? r.logs : []
     }
@@ -64,7 +68,7 @@ function saveDB() {
         return true
     } catch (e) {
         console.error(e);
-        alert('Could not save. Export a backup and check device storage.');
+        alert('Could not save. Check storage and export backup.');
         return false
     }
 }
@@ -78,7 +82,7 @@ function initPinScreen() {
     updatePinDots();
     isSettingPin = !savedPin;
     $('pinTitle').textContent = isSettingPin ? 'Create 4-Digit PIN' : 'Enter 4-Digit PIN';
-    $('pinSub').textContent = isSettingPin ? 'Set a PIN for this device' : 'Unlock LendLedger';
+    $('pinSub').textContent = isSettingPin ? 'Set PIN for this device' : 'Unlock LendLedger';
     $('pinScreen').style.display = 'flex'
 }
 
@@ -96,11 +100,10 @@ function pressPin(n) {
                 $('pinScreen').style.display = 'none';
                 alert('PIN saved.')
             } catch {
-                alert('PIN could not be saved.')
+                alert('Unable to save PIN.')
             }
-        } else if (entered === savedPin) {
-            $('pinScreen').style.display = 'none'
-        } else alert('Incorrect PIN');
+        } else if (entered === savedPin) $('pinScreen').style.display = 'none';
+        else alert('Incorrect PIN');
         pinBuffer = '';
         updatePinDots()
     }, 120)
@@ -117,16 +120,16 @@ function lockApp() {
 
 function resetPinPrompt() {
     if (savedPin && prompt('Enter existing PIN to reset:') !== savedPin) return alert('Incorrect PIN');
-    if (!confirm('Reset PIN? Borrower records will remain.')) return;
+    if (!confirm('Reset PIN? Records remain.')) return;
     localStorage.removeItem(PIN_KEY);
     savedPin = null;
     initPinScreen()
 }
 
-function setFilter(f, btn) {
+function setFilter(f, b) {
     currentFilter = f;
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    btn.classList.add('active');
+    b.classList.add('active');
     render()
 }
 
@@ -135,9 +138,9 @@ function updateInAppNotifications() {
     $('notifCount').style.display = due.length ? 'inline-block' : 'none';
     $('notifCount').textContent = due.length;
     $('notifList').innerHTML = due.length ? due.map(r => {
-        const diff = daysUntil(r.dueDate);
-        return `<div class="notif-item ${diff<0?'over':''}"><strong>${esc(r.name)}</strong> · ${diff<0?`Overdue ${-diff} days`:diff===0?'Due today':`Due in ${diff} days`}<br><small>Yearly interest: ₹${money(yearlyInterest(r))} (${r.interestRate}%) · ${esc(r.dueDate)}</small></div>`
-    }).join('') : '<p>No dates due within the next five days.</p>'
+        const d = daysUntil(r.dueDate);
+        return `<div class="notif-item ${d<0?'over':''}"><strong>${esc(r.name)}</strong> · ${d<0?`Overdue ${-d} days`:d===0?'Due today':`Due in ${d} days`}<br><small>Yearly interest ₹${money(yearlyInterest(r))} (${r.interestRate}%) · ${esc(displayDate(r.dueDate))}</small></div>`
+    }).join('') : '<p>No upcoming or overdue dates.</p>'
 }
 
 function openNotifs() {
@@ -151,20 +154,19 @@ function render() {
     $('totPrincipal').textContent = '₹' + money(active.reduce((s, r) => s + r.principal, 0));
     $('totInterest').textContent = '₹' + money(active.reduce((s, r) => s + yearlyInterest(r), 0));
     const q = $('searchInput').value.trim().toLowerCase();
-    const visible = records.filter(r => {
+    const shown = records.filter(r => {
         if (q && !r.name.toLowerCase().includes(q) && !r.phone.includes(q)) return false;
         if (currentFilter === 'settled') return r.settled;
         if (r.settled) return false;
-        if (currentFilter === 'due') return daysUntil(r.dueDate) <= 5;
-        return true
+        return currentFilter !== 'due' || daysUntil(r.dueDate) <= 5
     }).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    $('list').innerHTML = visible.length ? visible.map(r => {
-        const diff = daysUntil(r.dueDate),
-            badge = r.settled ? '<span class="badge b-ok">Settled</span>' : diff < 0 ? `<span class="badge b-over">Overdue ${-diff}d</span>` : diff <= 5 ? `<span class="badge b-soon">${diff===0?'Due today':`Due in ${diff}d`}</span>` : `<span class="badge b-ok">Due ${esc(r.dueDate)}</span>`;
-        const status = r.settled ? 'settled' : diff < 0 ? 'overdue' : diff <= 5 ? 'soon' : '';
-        const phone = r.phone.replace(/\D/g, '');
-        const msg = encodeURIComponent(`Hi ${r.name}, reminder about yearly interest of ₹${money(yearlyInterest(r))} (${r.interestRate}% p.a.) on principal ₹${money(r.principal)}, due ${r.dueDate}.`);
-        return `<div class="card ${status}"><div class="row"><strong>${esc(r.name)}</strong>${badge}</div><div style="margin:8px 0;font-size:14px">Principal: <b>₹${money(r.principal)}</b> · Yearly interest: <b>₹${money(yearlyInterest(r))}</b> (${r.interestRate}%)</div><div style="font-size:12px;color:var(--muted)">Next date: ${esc(r.dueDate)} · Interest collected: ₹${money(r.totalInterestCollected)}</div>${r.logs.length?`<div class="history">${r.logs.slice().reverse().map(x=>`<div>• ${esc(x)}</div>`).join('')}</div>`:''}<div class="actions">${!r.settled?`<button class="btn btn-ok" data-action="interest" data-id="${esc(r.id)}">💰 Mark Yearly Int. Paid</button><button class="btn btn-warn" data-action="partial" data-id="${esc(r.id)}">💸 Partial Pay</button>`:''}<button class="btn btn-primary" data-action="edit" data-id="${esc(r.id)}">✏️ Update / Date</button>${phone?`<a href="tel:${phone}"><button class="btn">📞</button></a><a href="https://wa.me/${phone}?text=${msg}" target="_blank" rel="noopener noreferrer"><button class="btn">💬</button></a>`:''}<button class="btn" data-action="settle" data-id="${esc(r.id)}">${r.settled?'↩️ Reopen':'✅ Settle'}</button><button class="btn btn-danger" data-action="delete" data-id="${esc(r.id)}">🗑️</button></div></div>`
+    $('list').innerHTML = shown.length ? shown.map(r => {
+        const d = daysUntil(r.dueDate),
+            status = r.settled ? 'settled' : d < 0 ? 'overdue' : d <= 5 ? 'soon' : '',
+            badge = r.settled ? '<span class="badge b-ok">Settled</span>' : d < 0 ? `<span class="badge b-over">Overdue ${-d}d</span>` : d <= 5 ? `<span class="badge b-soon">${d===0?'Due today':`Due in ${d}d`}</span>` : `<span class="badge b-ok">Due ${esc(displayDate(r.dueDate))}</span>`,
+            phone = r.phone.replace(/\D/g, ''),
+            msg = encodeURIComponent(`Hi ${r.name}, reminder for yearly interest ₹${money(yearlyInterest(r))} (${r.interestRate}%) on principal ₹${money(r.principal)}, due ${displayDate(r.dueDate)}.`);
+        return `<div class="card ${status}"><div class="row"><strong>${esc(r.name)}</strong>${badge}</div><div style="margin:8px 0;font-size:14px">Principal: <b>₹${money(r.principal)}</b> · Yearly interest: <b>₹${money(yearlyInterest(r))}</b> (${r.interestRate}%)</div><div style="font-size:12px;color:var(--muted)">Start: ${r.startDate?esc(displayDate(r.startDate)):'Not recorded'} · Next due: ${esc(displayDate(r.dueDate))} · Interest collected: ₹${money(r.totalInterestCollected)}</div>${r.logs.length?`<div class="history">${r.logs.slice().reverse().map(x=>`<div>• ${esc(x)}</div>`).join('')}</div>`:''}<div class="actions">${!r.settled?`<button class="btn btn-ok" data-action="interest" data-id="${esc(r.id)}">💰 Mark Yearly Int. Paid</button>`:''}<button class="btn btn-primary" data-action="edit" data-id="${esc(r.id)}">✏️ Update / Date</button>${phone?`<a href="tel:${phone}"><button class="btn">📞</button></a><a href="https://wa.me/${phone}?text=${msg}" target="_blank" rel="noopener noreferrer"><button class="btn">💬</button></a>`:''}<button class="btn" data-action="settle" data-id="${esc(r.id)}">${r.settled?'↩️ Reopen':'✅ Settle'}</button><button class="btn btn-danger" data-action="delete" data-id="${esc(r.id)}">🗑️</button></div></div>`
     }).join('') : '<p style="text-align:center;color:var(--muted);padding:35px 0">No records found. Tap + to add a borrower.</p>'
 }
 document.addEventListener('click', e => {
@@ -174,9 +176,6 @@ document.addEventListener('click', e => {
     switch (b.dataset.action) {
         case 'interest':
             collectYearlyInterest(id);
-            break;
-        case 'partial':
-            openPartialModal(id);
             break;
         case 'edit':
             openForm(id);
@@ -193,34 +192,19 @@ document.addEventListener('click', e => {
 function collectYearlyInterest(id) {
     const r = find(id);
     if (!r || r.settled) return;
+    if (!r.startDate) {
+        alert('Please edit this borrower and enter the original loan start date before recording yearly interest.');
+        return
+    }
+    const periodStart = r.lastInterestEnd || r.startDate;
+    const periodEnd = addYear(periodStart);
     const amount = yearlyInterest(r);
-    if (!confirm(`Record ₹${money(amount)} as FULL YEAR interest for ${r.name} at ${r.interestRate}% and advance due date by one year?`)) return;
+    const comment = `One year interest received from ${displayDate(periodStart)} to ${displayDate(periodEnd)}`;
+    if (!confirm(`${comment}\nAmount: ₹${money(amount)} (${r.interestRate}%)\nRecord payment?`)) return;
     r.totalInterestCollected += amount;
-    r.dueDate = addYears(r.dueDate);
-    r.logs.push(`${stamp()}: Full-year interest ₹${money(amount)} received at ${r.interestRate}%. Next due: ${r.dueDate}`);
-    saveDB()
-}
-
-function openPartialModal(id) {
-    const r = find(id);
-    if (!r || r.settled) return;
-    $('partialId').value = r.id;
-    $('partialInfo').textContent = `${r.name}: Outstanding ₹${money(r.principal)} · Yearly interest ₹${money(yearlyInterest(r))} (${r.interestRate}%)`;
-    $('partialAmt').value = '';
-    $('partialNextDate').value = r.dueDate;
-    $('partialModal').style.display = 'block'
-}
-
-function applyPartialPayment() {
-    const r = find($('partialId').value),
-        paid = Number($('partialAmt').value),
-        next = $('partialNextDate').value;
-    if (!r || !Number.isFinite(paid) || paid <= 0 || paid > r.principal) return alert('Enter a valid principal repayment.');
-    r.principal = Math.round((r.principal - paid) * 100) / 100;
-    if (next) r.dueDate = next;
-    if (r.principal === 0) r.settled = true;
-    r.logs.push(`${stamp()}: Principal repaid ₹${money(paid)}. Outstanding ₹${money(r.principal)}. Estimated full-year interest ₹${money(yearlyInterest(r))}${r.settled?' · Settled':''}`);
-    $('partialModal').style.display = 'none';
+    r.lastInterestEnd = periodEnd;
+    r.dueDate = periodEnd;
+    r.logs.push(`${stamp()}: ${comment}. ₹${money(amount)} at ${r.interestRate}% yearly.`);
     saveDB()
 }
 
@@ -233,7 +217,8 @@ function openForm(id = '') {
     $('phone').value = r?.phone || '';
     $('principal').value = r ? r.principal : '';
     $('interestRate').value = String(r?.interestRate || 24);
-    $('dueDate').value = r?.dueDate || addYears(today());
+    $('startDate').value = r?.startDate || today();
+    $('dueDate').value = r?.dueDate || addYear(today());
     $('notes').value = '';
     $('formModal').style.display = 'block'
 }
@@ -249,18 +234,21 @@ function saveBorrower() {
         raw = $('principal').value.trim(),
         principal = Number(raw),
         rate = Number($('interestRate').value),
+        startDate = $('startDate').value,
         dueDate = $('dueDate').value,
         note = $('notes').value.trim();
-    if (!name || !raw || !Number.isFinite(principal) || principal <= 0 || ![18, 24].includes(rate) || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) return alert('Enter valid name, principal, yearly interest rate and date.');
+    if (!name || !raw || !Number.isFinite(principal) || principal <= 0 || ![18, 24].includes(rate) || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || dueDate < startDate) return alert('Enter valid name, principal, rate, start date and due date (on/after start).');
     if (id) {
         const r = find(id);
         if (!r) return alert('Record not found');
-        r.logs.push(`${stamp()}: Updated principal ₹${money(principal)}, yearly rate ${rate}%, next date ${dueDate}${note?' · '+note:''}`);
+        if (r.lastInterestEnd && startDate !== r.startDate && !confirm('Changing start date will NOT rewrite past interest periods. Continue?')) return;
+        r.logs.push(`${stamp()}: Updated principal ₹${money(principal)}, yearly rate ${rate}%, start ${displayDate(startDate)}, due ${displayDate(dueDate)}${note?' · '+note:''}`);
         Object.assign(r, {
             name,
             phone,
             principal,
             interestRate: rate,
+            startDate,
             dueDate
         })
     } else records.push({
@@ -269,10 +257,11 @@ function saveBorrower() {
         phone,
         principal,
         interestRate: rate,
+        startDate,
         dueDate,
         settled: false,
         totalInterestCollected: 0,
-        logs: [`${stamp()}: Lent ₹${money(principal)} at ${rate}% yearly, due ${dueDate}${note?' · '+note:''}`]
+        logs: [`${stamp()}: Lent ₹${money(principal)} at ${rate}% yearly, start ${displayDate(startDate)}, due ${displayDate(dueDate)}${note?' · '+note:''}`]
     });
     closeForm();
     saveDB()
@@ -281,7 +270,7 @@ function saveBorrower() {
 function toggleSettled(id) {
     const r = find(id);
     if (!r) return;
-    if (!confirm(r.settled ? 'Reopen loan?' : 'Mark settled? This does NOT record repayment.')) return;
+    if (!confirm(r.settled ? 'Reopen loan?' : 'Mark settled? This does not record repayment.')) return;
     r.settled = !r.settled;
     r.logs.push(`${stamp()}: Marked ${r.settled?'settled':'active'}`);
     saveDB()
@@ -321,7 +310,7 @@ function importBackup(e) {
                 records = old;
                 return
             }
-            alert('Backup restored. Older records default to 24% yearly.')
+            alert('Backup restored. Older records may have no start date; please edit them before recording yearly interest.')
         } catch (err) {
             alert('Invalid backup: ' + err.message)
         } finally {
